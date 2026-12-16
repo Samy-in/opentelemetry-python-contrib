@@ -106,7 +106,6 @@ class TestSystemMetrics(TestBase):
             "process.cpu.time",
             "process.cpu.utilization",
             "process.memory.usage",
-            "process.disk.io",
             "process.memory.virtual",
             "process.thread.count",
             f"process.runtime.{self.implementation}.memory",
@@ -136,6 +135,7 @@ class TestSystemMetrics(TestBase):
             )
         if sys.platform != "darwin":
             observer_names.append("system.network.connections")
+            observer_names.append("process.disk.io")
 
         self.assertEqual(sorted(metric_names), sorted(observer_names))
 
@@ -167,7 +167,6 @@ class TestSystemMetrics(TestBase):
             "process.memory.virtual",
             "process.cpu.time",
             "process.thread.count",
-            "process.disk.io",
             "process.context_switches",
             "process.cpu.utilization",
         ]
@@ -176,6 +175,8 @@ class TestSystemMetrics(TestBase):
             observer_names.append(
                 "process.open_file_descriptor.count",
             )
+        if sys.platform != "darwin":
+            observer_names.append("process.disk.io")
 
         self.assertEqual(sorted(metric_names), sorted(observer_names))
 
@@ -818,7 +819,7 @@ class TestSystemMetrics(TestBase):
         expected = [_SystemMetricsResult({}, 42)]
         self._test_metrics("process.thread.count", expected)
 
-    @mock.patch("psutil.Process.io_counters")
+    @mock.patch("psutil.Process.io_counters", create=True)
     def test_process_disk_io(self, mock_process_io_counters):
         PIOCounters = namedtuple("PIOCounters", ["read_bytes", "write_bytes"])
 
@@ -830,7 +831,7 @@ class TestSystemMetrics(TestBase):
         ]
         self._test_metrics("process.disk.io", expected)
 
-    @mock.patch("psutil.Process.io_counters")
+    @mock.patch("psutil.Process.io_counters", create=True)
     def test_process_disk_io_not_implemented_error(self, mock_process_io_counters):
         mock_process_io_counters.side_effect = NotImplementedError
 
