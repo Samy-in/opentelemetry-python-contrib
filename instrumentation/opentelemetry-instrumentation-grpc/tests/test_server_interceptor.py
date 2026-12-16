@@ -23,6 +23,7 @@ from opentelemetry.sdk import trace as trace_sdk
 from opentelemetry.semconv._incubating.attributes.net_attributes import (
     NET_PEER_IP,
     NET_PEER_NAME,
+    NET_PEER_PORT,
 )
 from opentelemetry.semconv._incubating.attributes.rpc_attributes import (
     RPC_GRPC_STATUS_CODE,
@@ -732,6 +733,52 @@ class TestOpenTelemetryServerInterceptorUnix(
             server.add_insecure_port(sock)
             channel = grpc.insecure_channel(sock)
             yield server, channel
+
+
+class TestOpenTelemetryServerInterceptorPeerParsing(TestBase):
+    """_start_span must never raise on a peer string it cannot parse.
+
+    The exception would escape the interceptor and fail the RPC itself,
+    rather than only losing the net.peer attributes.
+    """
+
+    def _attributes_for_peer(self, peer):
+        interceptor = server_interceptor()
+        context = mock.MagicMock()
+        context.peer.return_value = peer
+        context.invocation_metadata.return_value = ()
+        handler_call_details = mock.MagicMock()
+        handler_call_details.method = "/GRPCTestServer/SimpleMethod"
+
+        with interceptor._start_span(handler_call_details, context) as span:
+            return dict(span.attributes)
+
+    def test_unix_abstract_peer_is_not_parsed_as_host_port(self):
+        # A unix-domain client does not bind a path, so the server sees an
+        # unnamed peer that grpc renders with the unix-abstract scheme.
+        attributes = self._attributes_for_peer("unix-abstract:%00%00%00%00%00%00%00%00%00%00%00%00%00")
+
+        self.assertNotIn(NET_PEER_IP, attributes)
+        self.assertNotIn(NET_PEER_PORT, attributes)
+
+    def test_unix_peer_is_not_parsed_as_host_port(self):
+        attributes = self._attributes_for_peer("unix:/tmp/grpc.sock")
+
+        self.assertNotIn(NET_PEER_IP, attributes)
+        self.assertNotIn(NET_PEER_PORT, attributes)
+
+    def test_unparseable_peer_is_ignored(self):
+        attributes = self._attributes_for_peer("scheme-with-no-port")
+
+        self.assertNotIn(NET_PEER_IP, attributes)
+        self.assertNotIn(NET_PEER_PORT, attributes)
+
+    def test_ipv4_peer_is_still_parsed(self):
+        attributes = self._attributes_for_peer("ipv4:127.0.0.1:57284")
+
+        self.assertEqual(attributes[NET_PEER_IP], "127.0.0.1")
+        self.assertEqual(attributes[NET_PEER_PORT], "57284")
+        self.assertEqual(attributes[NET_PEER_NAME], "localhost")
 
 
 def get_latch(num):

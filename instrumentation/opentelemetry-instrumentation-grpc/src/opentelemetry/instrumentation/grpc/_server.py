@@ -225,7 +225,9 @@ class OpenTelemetryServerInterceptor(grpc.ServerInterceptor):
         # * ipv4:127.0.0.1:57284
         # * ipv4:10.2.1.1:57284,127.0.0.1:57284
         #
-        if not context.peer().startswith("unix:"):
+        # A unix-domain client never binds a path, so the server sees an
+        # unnamed peer that grpc renders as "unix-abstract:" + NUL padding.
+        if not context.peer().startswith(("unix:", "unix-abstract:")):
             try:
                 ip, port = context.peer().split(",")[0].split(":", 1)[1].rsplit(":", 1)
                 ip = unquote(ip)
@@ -240,7 +242,7 @@ class OpenTelemetryServerInterceptor(grpc.ServerInterceptor):
                 if ip in ("[::1]", "127.0.0.1"):
                     attributes[NET_PEER_NAME] = "localhost"
 
-            except IndexError:
+            except (IndexError, ValueError):
                 logger.warning("Failed to parse peer address '%s'", context.peer())
 
         return self._tracer.start_as_current_span(
